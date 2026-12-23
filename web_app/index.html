@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LuminaCam" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-512.png" />
+  <title>LuminaCam — Pro Camera &amp; Photographic Styles</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #0D0D10;
+      --glass: rgba(14, 14, 18, 0.84);
+      --border: rgba(255, 255, 255, 0.14);
+      --yellow: #FFD60A;
+      --blue: #007DFE;
+      --red: #FF3B30;
+      --green: #30D158;
+      --dim: rgba(255, 255, 255, 0.62);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #000; color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    }
+    #app {
+      position: relative; width: 100%; height: 100%; max-width: 480px; margin: 0 auto;
+      display: flex; flex-direction: column; background: #000; overflow: hidden;
+    }
+    /* Top iPhone 16 Pro OLED Bar */
+    .top-bar {
+      z-index: 20; background: rgba(0,0,0,0.88);
+      padding: calc(env(safe-area-inset-top, 10px) + 6px) 16px 8px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .top-row { display: flex; align-items: center; justify-content: space-between; }
+    .top-group { display: flex; align-items: center; gap: 14px; }
+    .icon-btn {
+      background: none; border: none; color: #fff; font-size: 18px; cursor: pointer;
+      padding: 4px; display: flex; align-items: center; justify-content: center;
+    }
+    .icon-btn.active { color: var(--yellow); }
+    .chev-btn {
+      background: rgba(255,255,255,0.12); border: none; color: #fff;
+      width: 34px; height: 24px; border-radius: 12px; cursor: pointer; font-size: 12px;
+    }
+    .chev-btn.active { background: rgba(255,214,10,0.22); color: var(--yellow); }
+    .raw-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.7px;
+      padding: 4px 9px; border-radius: 6px; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.35); background: transparent; color: rgba(255,255,255,0.65);
+      text-decoration: line-through;
+    }
+    .raw-pill.on {
+      border-color: var(--yellow); color: var(--yellow);
+      background: rgba(255,214,10,0.16); text-decoration: none;
+    }
+    .telemetry {
+      display: flex; justify-content: center; align-items: center; gap: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px; letter-spacing: 0.8px; color: var(--dim);
+    }
+    .telemetry .accent { color: var(--yellow); }
+
+    /* Viewfinder */
+    .viewfinder-wrap {
+      position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
+      background: #000; overflow: hidden;
+    }
+    #camVideo {
+      width: 100%; height: 100%; object-fit: contain; transition: transform 0.15s ease-out;
+    }
+    .grid-overlay {
+      position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.22) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.22) 1px, transparent 1px);
+      background-size: 33.333% 33.333%;
+    }
+    .level-line {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 56px; height: 2px; background: var(--yellow); opacity: 0.8; pointer-events: none;
+    }
+    .shutter-blink {
+      position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none;
+      transition: opacity 0.08s;
+    }
+    .shutter-blink.show { opacity: 0.85; }
+    .retina-flash {
+      position: absolute; inset: 0; background: #FFF6E5; opacity: 0; pointer-events: none;
+      transition: opacity 0.1s; z-index: 40;
+    }
+    .retina-flash.show { opacity: 1; }
+    .cam-fallback {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 28px; text-align: center; gap: 12px;
+      background: radial-gradient(circle at 50% 35%, #15151C, #000);
+    }
+    .cam-fallback img { width: 84px; height: 84px; border-radius: 22px; box-shadow: 0 12px 32px rgba(0,0,0,0.7); }
+
+    /* Floating Drawer */
+    .drawer {
+      position: absolute; left: 10px; right: 10px; bottom: 190px; z-index: 25;
+      background: var(--glass); backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+      border: 1px solid var(--border); border-radius: 24px; padding: 12px;
+      display: none;
+    }
+    .drawer.open { display: block; }
+    .h-scroll {
+      display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none;
+    }
+    .h-scroll::-webkit-scrollbar { display: none; }
+    .lut-card {
+      flex: 0 0 68px; height: 66px; border-radius: 14px; padding: 6px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      border: 1px solid rgba(255,255,255,0.14); cursor: pointer; position: relative;
+    }
+    .lut-card.active { border: 1.8px solid var(--yellow); box-shadow: 0 0 12px rgba(255,214,10,0.28); }
+    .lut-tag { font-family: ui-monospace, monospace; font-size: 7.5px; color: rgba(255,255,255,0.75); }
+    .lut-tag.pro { color: var(--yellow); font-weight: 700; }
+    .lut-name { font-size: 10px; font-weight: 700; line-height: 1.1; }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 11px; color: var(--dim); }
+    .slider-row input[type=range] { flex: 1; accent-color: var(--yellow); }
+
+    /* 2D Tone & Color Pad */
+    .pad-wrap { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 10px; }
+    .tone-pad {
+      position: relative; width: 132px; height: 132px; border-radius: 18px;
+      background: linear-gradient(135deg, rgba(63,169,245,0.34), rgba(255,255,255,0.16), rgba(255,214,10,0.34));
+      border: 1px solid rgba(255,255,255,0.22); touch-action: none;
+    }
+    .tone-puck {
+      position: absolute; width: 20px; height: 20px; border-radius: 50%;
+      background: var(--yellow); border: 2px solid #000; transform: translate(-50%, -50%);
+      left: 50%; top: 50%; pointer-events: none;
+    }
+
+    /* Pill bar above shutter */
+    .pill-bar {
+      z-index: 20; display: flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 8px 12px; background: rgba(0,0,0,0.55);
+    }
+    .pill-btn {
+      width: 36px; height: 36px; border-radius: 18px; border: 1px solid var(--border);
+      background: rgba(20,20,24,0.78); color: #fff; font-size: 14px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pill-btn.active { border-color: var(--yellow); color: var(--yellow); background: rgba(255,214,10,0.2); }
+    .zoom-pills {
+      display: flex; align-items: center; gap: 4px; padding: 3px 6px;
+      border-radius: 20px; background: rgba(20,20,24,0.78); border: 1px solid var(--border);
+    }
+    .z-btn {
+      width: 32px; height: 28px; border-radius: 14px; border: none; background: transparent;
+      color: #fff; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .z-btn.active { background: rgba(255,214,10,0.24); color: var(--yellow); }
+
+    /* Bottom OLED Shutter Deck */
+    .bottom-deck {
+      z-index: 20; background: #000;
+      padding: 8px 24px calc(env(safe-area-inset-bottom, 12px) + 12px);
+    }
+    .modes { display: flex; justify-content: center; gap: 20px; margin-bottom: 14px; }
+    .mode-btn {
+      background: none; border: none; color: rgba(255,255,255,0.52); font-size: 12px;
+      font-weight: 600; letter-spacing: 0.9px; cursor: pointer;
+    }
+    .mode-btn.active { color: var(--yellow); font-weight: 700; }
+    .shutter-row { display: flex; align-items: center; justify-content: space-between; }
+    .thumb-btn {
+      width: 48px; height: 48px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.28);
+      background: #141418; overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .thumb-btn img { width: 100%; height: 100%; object-fit: cover; }
+    .shutter {
+      width: 74px; height: 74px; border-radius: 50%; border: 3.5px solid #fff;
+      background: transparent; padding: 4px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .shutter-inner {
+      width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform 0.1s;
+    }
+    .shutter:active .shutter-inner { transform: scale(0.9); }
+    .flip-btn {
+      width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.1); color: #fff; font-size: 20px; cursor: pointer;
+    }
+
+    /* Modals */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.75);
+      backdrop-filter: blur(12px); display: none; align-items: flex-end; justify-content: center;
+    }
+    .modal-bg.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto;
+      background: #0D0D11; border: 1px solid var(--border); border-radius: 26px 26px 0 0;
+      padding: 18px 20px calc(env(safe-area-inset-bottom, 16px) + 18px);
+    }
+    .sheet h2 { margin: 0 0 8px; font-size: 20px; }
+    .sheet p { color: var(--dim); font-size: 13px; margin: 0 0 12px; line-height: 1.45; }
+    .btn {
+      width: 100%; border: none; border-radius: 14px; padding: 13px 16px;
+      font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 8px;
+    }
+    .btn-yellow { background: var(--yellow); color: #000; }
+    .btn-blue { background: var(--blue); color: #fff; }
+    .btn-ghost { background: rgba(255,255,255,0.1); color: #fff; }
+    .field {
+      width: 100%; background: #050507; border: 1px solid var(--border); color: #fff;
+      padding: 12px; border-radius: 12px; font-size: 14px; margin-bottom: 10px;
+    }
+    .gcash-box {
+      background: rgba(0,125,254,0.14); border: 1px solid rgba(0,125,254,0.55);
+      border-radius: 16px; padding: 14px; margin: 10px 0;
+    }
+    .install-banner {
+      z-index: 30; background: linear-gradient(90deg, #16161D, #1E1A0B);
+      border-bottom: 1px solid rgba(255,214,10,0.28);
+      padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 12px;
+    }
+    .install-banner button {
+      background: var(--yellow); color: #000; border: none; border-radius: 10px;
+      padding: 6px 12px; font-weight: 800; font-size: 11px; cursor: pointer; white-space: nowrap;
+    }
+    .toast {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%); z-index: 90;
+      background: rgba(18,18,22,0.95); border: 1px solid var(--yellow); color: #fff;
+      padding: 9px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      display: none; white-space: nowrap;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- Auto-sync Install Banner (works on iPhone Safari + Android Chrome) -->
+    <div id="installBanner" class="install-banner">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <img src="/icons/icon-192.png" alt="LuminaCam" style="width:28px;height:28px;border-radius:7px;" />
+        <div>
+          <strong style="color:#fff;">Install LuminaCam</strong>
+          <div style="font-size:10.5px;color:rgba(255,255,255,0.65);">Auto-syncs updates on iPhone &amp; Android</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button onclick="openInstallModal()">Install</button>
+        <button style="background:transparent;color:#fff;padding:4px 6px;" onclick="document.getElementById('installBanner').style.display='none'">✕</button>
+      </div>
+    </div>
+
+    <!-- iPhone 16 Pro OLED Top Bar -->
+    <div class="top-bar">
+      <div class="top-row">
+        <div class="top-group">
+          <button id="flashBtn" class="icon-btn" onclick="cycleFlash()" title="Flash">⚡</button>
+          <button id="gridBtn" class="icon-btn active" onclick="toggleGrid()" title="Grid">⊞</button>
+        </div>
+        <button id="trayBtn" class="chev-btn" onclick="toggleDrawer('quickTray')">⌃</button>
+        <div class="top-group">
+          <button id="rawBtn" class="raw-pill" onclick="toggleRaw()">RAW</button>
+          <button class="icon-btn" onclick="openModal('accountModal')" title="Account">👤</button>
+          <button class="icon-btn" onclick="openModal('settingsModal')" title="Settings">⚙️</button>
+        </div>
+      </div>
+      <div id="telemetry" class="telemetry">
+        <span>24mm f/1.8</span><span>•</span><span id="telStyle">STANDARD</span><span id="telLutWrap" style="display:none;"> • <span id="telLut" class="accent"></span></span>
+      </div>
+    </div>
+
+    <!-- Hardware Viewfinder -->
+    <div class="viewfinder-wrap">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <div id="gridOverlay" class="grid-overlay"></div>
+      <div id="levelLine" class="level-line"></div>
+      <div id="shutterBlink" class="shutter-blink"></div>
+      <div id="retinaFlash" class="retina-flash"></div>
+      <div id="camFallback" class="cam-fallback">
+        <img src="/icons/icon-512.png" alt="LuminaCam" />
+        <h2 style="margin:0;">LuminaCam Pro</h2>
+        <p style="color:var(--dim);font-size:13px;max-width:280px;margin:0;">Tap below to enable your phone's full-resolution camera with Photographic Styles &amp; Cinema LUTs.</p>
+        <button class="btn btn-yellow" style="max-width:240px;" onclick="startCamera()">Enable Camera</button>
+      </div>
+    </div>
+
+    <!-- Dynamic Floating Drawer -->
+    <div id="drawer" class="drawer"></div>
+
+    <!-- Precision Pill Bar -->
+    <div class="pill-bar">
+      <button id="btnStyles" class="pill-btn" onclick="toggleDrawer('styles')" title="Photographic Styles">◐</button>
+      <div class="zoom-pills">
+        <button class="z-btn" onclick="setZoom(0.5, this)">0.5</button>
+        <button class="z-btn active" onclick="setZoom(1, this)">1x</button>
+        <button class="z-btn" onclick="setZoom(2, this)">2</button>
+        <button class="z-btn" onclick="setZoom(4, this)">4</button>
+      </div>
+      <button id="btnLuts" class="pill-btn" onclick="toggleDrawer('luts')" title="Cinema & Instagram LUTs">◈</button>
+      <button id="btnOptics" class="pill-btn" onclick="toggleDrawer('optics')" title="Leica Virtual Optics">ƒ</button>
+    </div>
+
+    <!-- Bottom OLED Shutter Deck -->
+    <div class="bottom-deck">
+      <div class="modes">
+        <button class="mode-btn active" onclick="setMode('PHOTO', this)">PHOTO</button>
+        <button class="mode-btn" onclick="setMode('PORTRAIT', this)">PORTRAIT</button>
+        <button class="mode-btn" onclick="setMode('BEAUTY', this)">BEAUTY</button>
+      </div>
+      <div class="shutter-row">
+        <div id="thumbBtn" class="thumb-btn" onclick="openStudio()">🖼</div>
+        <button class="shutter" onclick="capturePhoto()"><div class="shutter-inner"></div></button>
+        <button class="flip-btn" onclick="flipCamera()">⇄</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+  <div id="toast" class="toast"></div>
+
+  <!-- Studio Preview Modal -->
+  <div id="studioModal" class="modal-bg" onclick="if(event.target===this)closeModals()">
+    <div class="sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;">Lumina Studio</h2>
+        <button class="icon-btn" onclick="closeModals()">✕</button>
+      </div>
+      <img id="studioImg" style="width:100%;max-height:56vh;object-fit:contain;border-radius:16px;background:#000;" />
+      <p style="margin-top:8px;text-align:center;font-size:11.5px;">Hold image to compare Original vs Graded</p>
+      <button class="btn btn-yellow" onclick="downloadLatest()">Save Photo to Phone</button>
+      <button class="btn btn-ghost" onclick="closeModals()">Back to Camera</button>
+    </div>
+  </div>
+
+  <!-- Paywall Modal (GCash 09618128589 + Private Unlock Tokens) -->
+  <div id="paywallModal" class="modal-bg" onclick="if(event.target===this)closeModals()">
+    <div class="sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="background:var(--yellow);color:#000;font-weight:800;font-size:10px;padding:4px 10px;border-radius:999px;">LUMINACAM PRO</span>
+        <button class="icon-btn" onclick="closeModals()">✕</button>
+      </div>
+      <h2 id="paywallReason" style="margin-top:10px;">Unlock the Flagship Camera Studio</h2>
+      <p>• 12 Pro Cinema &amp; Vintage LUTs (Portra, CineStill, X-Pro II)<br/>• Leica Virtual Optics (35mm f/1.4, 50mm f/1.2, 90mm f/2.0)<br/>• RAW MAX Smart HDR Clarity &amp; Zero Watermarks<br/>• Cloud Recipe Sync across all phones</p>
+
+      <div class="gcash-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="background:var(--blue);color:#fff;font-size:10px;font-weight:800;padding:3px 8px;border-radius:6px;">GCASH EXPRESS</span>
+          <span style="color:var(--yellow);font-family:monospace;font-weight:700;">₱1,399/yr • ₱229/mo</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <div>
+            <div style="font-size:11px;color:var(--dim);">GCash Number</div>
+            <div style="font-size:20px;font-weight:800;letter-spacing:0.6px;">09618128589</div>
+          </div>
+          <button class="btn btn-ghost" style="width:auto;margin:0;padding:8px 12px;" onclick="copyText('09618128589','GCash number copied!')">Copy</button>
+        </div>
+        <input id="gcashRefInput" class="field" inputmode="numeric" placeholder="Enter GCash Reference No. (10–16 digits)" />
+        <button class="btn btn-blue" style="margin-top:0;" onclick="submitGcash()">Submit GCash Payment &amp; Unlock</button>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div style="font-size:12px;color:var(--yellow);font-weight:700;margin-bottom:6px;">Have a Pro Unlock Token?</div>
+        <div style="display:flex;gap:8px;">
+          <input id="tokenInput" class="field" style="margin:0;text-transform:uppercase;" placeholder="LUMINA-PRO-XXXX-XXXX" />
+          <button class="btn btn-yellow" style="width:auto;margin:0;padding:0 18px;" onclick="redeemToken()">Unlock</button>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:center;gap:14px;margin-top:14px;font-size:12px;">
+        <a href="#" style="color:#fff;" onclick="checkApproval();return false;">Restore / Check Approval</a>
+        <a href="#" style="color:var(--dim);" onclick="openLegal('privacy');return false;">Privacy Policy</a>
+        <a href="#" style="color:var(--dim);" onclick="openLegal('terms');return false;">Terms</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account & Cloud Sync Modal -->
+  <div id="accountModal" class="modal-bg" onclick="if(event.target===this)closeModals()">
+    <div class="sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;">Account &amp; Cloud Sync</h2>
+        <button class="icon-btn" onclick="closeModals()">✕</button>
+      </div>
+      <div id="authSignedOut">
+        <p>Sign in with your LuminaCam account (Supabase) to sync your Pro status and custom recipes across iPhone &amp; Android.</p>
+        <input id="emailInput" class="field" type="email" placeholder="Email address" />
+        <input id="passInput" class="field" type="password" placeholder="Password (min 6 chars)" />
+        <button class="btn btn-yellow" onclick="handleAuth('signin')">Sign In</button>
+        <button class="btn btn-ghost" onclick="handleAuth('signup')">Create Account</button>
+      </div>
+      <div id="authSignedIn" style="display:none;">
+        <p>Signed in as <strong id="userEmailLabel" style="color:#fff;"></strong></p>
+        <p id="proStatusLabel" style="color:var(--yellow);font-weight:700;"></p>
+        <button class="btn btn-yellow" onclick="saveCurrentRecipe()">Save Current Style &amp; LUT Recipe</button>
+        <div id="recipesList" style="margin-top:12px;"></div>
+        <button class="btn btn-ghost" style="color:var(--red);" onclick="signOut()">Sign Out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-bg" onclick="if(event.target===this)closeModals()">
+    <div class="sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;">Camera Settings</h2>
+        <button class="icon-btn" onclick="closeModals()">✕</button>
+      </div>
+      <label style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);">
+        <span>Mirror Front Camera</span>
+        <input id="setMirror" type="checkbox" checked onchange="state.mirrorFront=this.checked;applyVideoTransform();" />
+      </label>
+      <label style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);">
+        <span>Rule-of-Thirds Grid</span>
+        <input id="setGrid" type="checkbox" checked onchange="state.grid=this.checked;updateGuides();" />
+      </label>
+      <label style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border);">
+        <span>Electronic Spirit Level</span>
+        <input id="setLevel" type="checkbox" checked onchange="state.level=this.checked;updateGuides();" />
+      </label>
+      <button class="btn btn-yellow" onclick="closeModals();openPaywall()">Manage LuminaCam Pro</button>
+      <button class="btn btn-ghost" onclick="closeModals();openInstallModal()">Install App on Phone / Download APK</button>
+      <button class="btn btn-ghost" onclick="window.location.href='/admin/'">Super Admin Portal</button>
+    </div>
+  </div>
+
+  <!-- Install / Download Modal (iPhone + Android) -->
+  <div id="installModal" class="modal-bg" onclick="if(event.target===this)closeModals()">
+    <div class="sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="margin:0;">Install LuminaCam on Any Phone</h2>
+        <button class="icon-btn" onclick="closeModals()">✕</button>
+      </div>
+      <p>Installing LuminaCam from this link puts the obsidian-and-gold icon right on your home screen and <strong>automatically syncs every update</strong> we publish!</p>
+      <button id="pwaInstallBtn" class="btn btn-yellow" style="display:none;" onclick="triggerPwaInstall()">Install App Now (1-Tap)</button>
+      <div style="background:rgba(255,255,255,0.06);border-radius:14px;padding:12px;margin-top:10px;font-size:13px;">
+        <strong>iPhone (Safari):</strong> Tap the <strong>Share</strong> icon (□↑) at the bottom → tap <strong>Add to Home Screen</strong> → tap <strong>Add</strong>.
+      </div>
+      <div style="background:rgba(255,255,255,0.06);border-radius:14px;padding:12px;margin-top:8px;font-size:13px;">
+        <strong>Android / Huawei (Chrome):</strong> Tap the <strong>⋮</strong> menu → tap <strong>Install app</strong> (or <strong>Add to Home screen</strong>).
+      </div>
+      <a href="https://github.com/TEstHUbAoop/luminacam/releases" target="_blank" class="btn btn-ghost" style="display:block;text-align:center;text-decoration:none;">Download Native Android APK (GitHub Releases)</a>
+    </div>
+  </div>
+
+  <!-- Legal Modal -->
+  <div id="legalModal" class="modal-bg" onclick="if(event.target===this)closeModals()">
+    <div class="sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 id="legalTitle" style="margin:0;">Privacy Policy</h2>
+        <button class="icon-btn" onclick="closeModals()">✕</button>
+      </div>
+      <p id="legalBody"></p>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://bmgvoyczfxplnkiwzmhb.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_on1Bkxg17Z9fh2hRYCyUTA_vDvnh2k0';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const OWNER_TOKENS = new Set(['LUMINA-PRO-7749-X9K2', 'LUMINA-PRO-8831-M4Q7']);
+
+    const STYLES = [
+      { id: 'standard', name: 'Standard', css: '' },
+      { id: 'bright', name: 'Bright', css: 'brightness(1.12) contrast(1.04) saturate(1.12)' },
+      { id: 'neutral', name: 'Neutral', css: 'contrast(1.06) saturate(0.92)' },
+      { id: 'amber', name: 'Amber', css: 'sepia(0.24) saturate(1.25) contrast(1.08)' },
+      { id: 'gold', name: 'Gold', css: 'sepia(0.18) brightness(1.06) saturate(1.22)' },
+      { id: 'rose_gold', name: 'Rose Gold', css: 'sepia(0.14) hue-rotate(-12deg) saturate(1.18) brightness(1.05)' },
+      { id: 'cool_rose', name: 'Cool Rose', css: 'hue-rotate(-18deg) contrast(1.12) saturate(1.08)' },
+    ];
+
+    const LUTS = [
+      { id: 'none', name: 'Original', cat: 'FREE', pro: false, color: '#333', css: '' },
+      { id: 'clarendon', name: 'Clarendon', cat: 'IG', pro: false, color: '#3FA9F5', css: 'contrast(1.22) saturate(1.25)' },
+      { id: 'juno', name: 'Juno', cat: 'IG', pro: false, color: '#FF7043', css: 'contrast(1.18) saturate(1.32) sepia(0.12)' },
+      { id: 'valencia', name: 'Valencia', cat: 'IG', pro: false, color: '#FFCA6B', css: 'brightness(1.08) sepia(0.22) contrast(1.06)' },
+      { id: 'lark', name: 'Lark', cat: 'IG', pro: false, color: '#7FD1AE', css: 'brightness(1.12) contrast(0.95) saturate(1.15)' },
+      { id: 'gingham', name: 'Gingham', cat: 'IG', pro: false, color: '#E5D4C0', css: 'brightness(1.06) contrast(0.88) sepia(0.16) saturate(0.82)' },
+      { id: 'mayfair', name: 'Mayfair', cat: 'IG', pro: false, color: '#F6B2C1', css: 'brightness(1.05) sepia(0.12) hue-rotate(-8deg) contrast(1.08)' },
+      { id: 'aden', name: 'Aden', cat: 'IG', pro: false, color: '#D8B8D8', css: 'contrast(0.86) saturate(0.85) hue-rotate(-12deg) brightness(1.06)' },
+      { id: 'paris', name: 'Paris', cat: 'STORY', pro: false, color: '#FFD8E4', css: 'brightness(1.1) contrast(0.94) saturate(0.92)' },
+      { id: 'oslo', name: 'Oslo', cat: 'STORY', pro: false, color: '#B5D8EB', css: 'contrast(1.16) brightness(1.05) saturate(0.95) hue-rotate(8deg)' },
+      { id: 'tokyo', name: 'Tokyo', cat: 'STORY', pro: false, color: '#757575', css: 'grayscale(1) contrast(1.38)' },
+      { id: 'xpro2', name: 'X-Pro II', cat: 'PRO', pro: true, color: '#2B6E8C', css: 'contrast(1.32) saturate(1.28) sepia(0.14)' },
+      { id: 'ludwig', name: 'Ludwig', cat: 'PRO', pro: true, color: '#C84B31', css: 'contrast(1.26) saturate(0.85) sepia(0.1)' },
+      { id: 'nashville', name: 'Nashville', cat: 'PRO', pro: true, color: '#E09F9F', css: 'sepia(0.22) contrast(0.95) brightness(1.08) hue-rotate(-10deg)' },
+      { id: 'lofi', name: 'Lo-Fi', cat: 'PRO', pro: true, color: '#6B3FA0', css: 'contrast(1.36) saturate(1.38)' },
+      { id: 'portra_400', name: 'Portra 400', cat: 'FILM', pro: true, color: '#E8B87D', css: 'sepia(0.16) brightness(1.06) contrast(1.08) saturate(1.16)' },
+      { id: 'fuji_400h', name: 'Fuji 400H', cat: 'FILM', pro: true, color: '#8CC5B4', css: 'brightness(1.08) contrast(0.96) hue-rotate(12deg) saturate(1.1)' },
+      { id: 'cinestill_800t', name: 'CineStill 800T', cat: 'CINEMA', pro: true, color: '#1E88A8', css: 'contrast(1.24) hue-rotate(18deg) saturate(1.22)' },
+      { id: 'y2k', name: 'Y2K Cam', cat: 'RETRO', pro: true, color: '#8E9AAF', css: 'contrast(1.15) saturate(0.82) hue-rotate(14deg)' },
+      { id: 'ccd_2005', name: 'CCD 2005', cat: 'RETRO', pro: true, color: '#6C9BCF', css: 'contrast(1.22) saturate(1.26) brightness(1.04)' },
+      { id: 'seoul', name: 'Seoul Glass', cat: 'PORTRAIT', pro: true, color: '#FFDCE5', css: 'brightness(1.14) contrast(0.93) saturate(0.92)' },
+      { id: 'buenos', name: 'Buenos Aires', cat: 'CINEMA', pro: true, color: '#FF6B4A', css: 'sepia(0.28) saturate(1.38) contrast(1.14)' },
+      { id: 'noir_35mm', name: 'Noir 35mm', cat: 'FILM', pro: true, color: '#212121', css: 'grayscale(1) contrast(1.52) brightness(0.95)' },
+    ];
+
+    const OPTICS = [
+      { name: 'Fusion', focal: '24mm', ap: 'f/1.8', zoom: 1, pro: false },
+      { name: 'Summilux', focal: '35mm', ap: 'f/1.4', zoom: 1.5, pro: true },
+      { name: 'Noctilux', focal: '50mm', ap: 'f/1.2', zoom: 2.1, pro: true },
+      { name: 'APO Tele', focal: '90mm', ap: 'f/2.0', zoom: 3.5, pro: true },
+    ];
+
+    const state = {
+      isPro: localStorage.getItem('lumina_pro') === 'true',
+      facingMode: 'environment',
+      mirrorFront: true,
+      grid: true,
+      level: true,
+      flash: 0, // 0 off, 1 auto, 2 on
+      rawMax: false,
+      zoom: 1,
+      mode: 'PHOTO',
+      styleId: 'standard',
+      lutId: 'none',
+      lutIntensity: 0.9,
+      tone: 0,
+      color: 0,
+      opticIdx: 0,
+      drawer: null,
+      lastDataUrl: null,
+      lastRawDataUrl: null,
+      user: null,
+      stream: null,
+    };
+
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('pwaInstallBtn').style.display = 'block';
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function copyText(text, msg) {
+      navigator.clipboard.writeText(text);
+      toast(msg);
+    }
+
+    async function startCamera() {
+      try {
+        if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: state.facingMode, width: { ideal: 1920 }, height: { ideal: 1440 } },
+          audio: false,
+        });
+        state.stream = stream;
+        const vid = document.getElementById('camVideo');
+        vid.srcObject = stream;
+        document.getElementById('camFallback').style.display = 'none';
+        applyVideoTransform();
+      } catch (e) {
+        toast('Camera permission required to use viewfinder.');
+      }
+    }
+
+    function flipCamera() {
+      state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    }
+
+    function buildFilterString() {
+      const s = STYLES.find((x) => x.id === state.styleId) || STYLES[0];
+      const l = LUTS.find((x) => x.id === state.lutId) || LUTS[0];
+      const toneBri = (1 + (state.tone / 50) * 0.25).toFixed(2);
+      const colSat = (1 + (state.color / 50) * 0.45).toFixed(2);
+      return `${s.css} ${l.css} brightness(${toneBri}) saturate(${colSat})`.trim();
+    }
+
+    function applyVideoTransform() {
+      const vid = document.getElementById('camVideo');
+      const mirror = state.facingMode === 'user' && state.mirrorFront ? -1 : 1;
+      vid.style.transform = `scaleX(${mirror * state.zoom}) scaleY(${state.zoom})`;
+      vid.style.filter = buildFilterString();
+      const s = STYLES.find((x) => x.id === state.styleId) || STYLES[0];
+      const l = LUTS.find((x) => x.id === state.lutId) || LUTS[0];
+      const opt = OPTICS[state.opticIdx];
+      document.getElementById('telemetry').innerHTML =
+        `<span>${opt.focal} ${opt.ap}</span><span>•</span><span class="${s.id!=='standard'?'accent':''}">${s.name.toUpperCase()}</span>` +
+        (l.id !== 'none' ? `<span>•</span><span class="accent">${l.name.toUpperCase()}</span>` : '') +
+        (state.isPro ? `<span>•</span><span class="accent">PRO</span>` : '');
+    }
+
+    function capturePhoto() {
+      const vid = document.getElementById('camVideo');
+      if (!vid.videoWidth) { startCamera(); return; }
+      const useRetina = state.facingMode === 'user' && state.flash === 2;
+      if (useRetina) document.getElementById('retinaFlash').classList.add('show');
+      setTimeout(() => {
+        const blink = document.getElementById('shutterBlink');
+        blink.classList.add('show');
+        setTimeout(() => blink.classList.remove('show'), 90);
+        if (useRetina) setTimeout(() => document.getElementById('retinaFlash').classList.remove('show'), 120);
+
+        const c = document.getElementById('captureCanvas');
+        c.width = vid.videoWidth;
+        c.height = vid.videoHeight;
+        const ctx = c.getContext('2d');
+        const mirror = state.facingMode === 'user' && state.mirrorFront;
+
+        // Raw version for Before/After compare
+        ctx.save();
+        if (mirror) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
+        ctx.filter = 'none';
+        ctx.drawImage(vid, 0, 0, c.width, c.height);
+        ctx.restore();
+        state.lastRawDataUrl = c.toDataURL('image/jpeg', 0.94);
+
+        // Graded version
+        ctx.save();
+        if (mirror) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
+        ctx.filter = buildFilterString();
+        ctx.drawImage(vid, 0, 0, c.width, c.height);
+        ctx.restore();
+
+        if (!state.isPro) {
+          ctx.fillStyle = 'rgba(255,255,255,0.68)';
+          ctx.font = '600 22px -apple-system, sans-serif';
+          ctx.fillText('LuminaCam', c.width - 140, c.height - 22);
+        }
+
+        state.lastDataUrl = c.toDataURL('image/jpeg', state.isPro ? 0.98 : 0.92);
+        document.getElementById('thumbBtn').innerHTML = `<img src="${state.lastDataUrl}" />`;
+        toast(state.isPro ? 'Captured Pro Uncompressed Photo!' : 'Photo captured! Tap thumbnail to save.');
+      }, useRetina ? 120 : 0);
+    }
+
+    function openStudio() {
+      if (!state.lastDataUrl) { toast('Take a photo first!'); return; }
+      const img = document.getElementById('studioImg');
+      img.src = state.lastDataUrl;
+      img.onpointerdown = () => { if (state.lastRawDataUrl) img.src = state.lastRawDataUrl; };
+      img.onpointerup = img.onpointerleave = () => { img.src = state.lastDataUrl; };
+      openModal('studioModal');
+    }
+
+    function downloadLatest() {
+      if (!state.lastDataUrl) return;
+      const a = document.createElement('a');
+      a.href = state.lastDataUrl;
+      a.download = `LuminaCam_${Date.now()}.jpg`;
+      a.click();
+      toast('Photo saved!');
+    }
+
+    function setZoom(z, el) {
+      state.zoom = z;
+      document.querySelectorAll('.z-btn').forEach((b) => b.classList.remove('active'));
+      if (el) el.classList.add('active');
+      applyVideoTransform();
+    }
+
+    function setMode(m, el) {
+      state.mode = m;
+      document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
+      if (el) el.classList.add('active');
+      if (m === 'PORTRAIT') toggleDrawer('optics', true);
+    }
+
+    function cycleFlash() {
+      state.flash = (state.flash + 1) % 3;
+      const labels = ['⚡', '⚡A', '⚡ON'];
+      const b = document.getElementById('flashBtn');
+      b.textContent = labels[state.flash];
+      b.classList.toggle('active', state.flash > 0);
+    }
+
+    function toggleGrid() {
+      state.grid = !state.grid;
+      document.getElementById('setGrid').checked = state.grid;
+      updateGuides();
+    }
+
+    function updateGuides() {
+      document.getElementById('gridOverlay').style.display = state.grid ? 'block' : 'none';
+      document.getElementById('levelLine').style.display = state.level ? 'block' : 'none';
+      document.getElementById('gridBtn').classList.toggle('active', state.grid);
+    }
+
+    function toggleRaw() {
+      if (!state.isPro) { openPaywall('Unlock RAW MAX 4K Clarity & Smart HDR with Pro'); return; }
+      state.rawMax = !state.rawMax;
+      const b = document.getElementById('rawBtn');
+      b.classList.toggle('on', state.rawMax);
+      b.textContent = state.rawMax ? 'RAW MAX' : 'RAW';
+    }
+
+    function toggleDrawer(name, forceOpen = false) {
+      state.drawer = (!forceOpen && state.drawer === name) ? null : name;
+      const d = document.getElementById('drawer');
+      document.getElementById('trayBtn').classList.toggle('active', state.drawer === 'quickTray');
+      document.getElementById('btnStyles').classList.toggle('active', state.drawer === 'styles');
+      document.getElementById('btnLuts').classList.toggle('active', state.drawer === 'luts');
+      document.getElementById('btnOptics').classList.toggle('active', state.drawer === 'optics');
+      if (!state.drawer) { d.classList.remove('open'); return; }
+      d.classList.add('open');
+
+      if (name === 'luts') {
+        d.innerHTML = `<div class="h-scroll">${LUTS.map((l) => `
+          <div class="lut-card ${state.lutId===l.id?'active':''}" style="background:linear-gradient(135deg,${l.color},#121216);" onclick="selectLut('${l.id}')">
+            <div class="lut-tag ${l.pro?'pro':''}">${l.pro && !state.isPro ? '🔒 PRO' : l.cat}</div>
+            <div class="lut-name">${l.name}</div>
+          </div>`).join('')}</div>`;
+      } else if (name === 'styles') {
+        d.innerHTML = `<div class="h-scroll">${STYLES.map((s) => `
+          <div class="lut-card ${state.styleId===s.id?'active':''}" style="background:#15151B;height:50px;" onclick="selectStyle('${s.id}')">
+            <div class="lut-tag">STYLE</div>
+            <div class="lut-name">${s.name}</div>
+          </div>`).join('')}</div>
+          <div class="pad-wrap">
+            <div id="tonePad" class="tone-pad"><div id="tonePuck" class="tone-puck"></div></div>
+            <div style="font-size:11px;color:var(--dim);font-family:monospace;">
+              <div>TONE: <span id="valTone" style="color:var(--yellow);">${Math.round(state.tone)}</span></div>
+              <div style="margin-top:6px;">COLOR: <span id="valColor" style="color:var(--yellow);">${Math.round(state.color)}</span></div>
+              <button class="btn btn-ghost" style="padding:6px 10px;font-size:11px;margin-top:10px;" onclick="state.tone=0;state.color=0;applyVideoTransform();toggleDrawer('styles',true)">Reset Pad</button>
+            </div>
+          </div>`;
+        bindTonePad();
+      } else if (name === 'optics') {
+        d.innerHTML = `<div style="text-align:center;font-size:10px;color:var(--dim);letter-spacing:1px;margin-bottom:8px;">LEICA VIRTUAL OPTICS</div>
+          <div class="h-scroll">${OPTICS.map((o, i) => `
+          <div class="lut-card ${state.opticIdx===i?'active':''}" style="flex:0 0 92px;background:#14141A;" onclick="selectOptic(${i})">
+            <div class="lut-tag ${o.pro?'pro':''}">${o.pro && !state.isPro ? '🔒 PRO' : o.ap}</div>
+            <div class="lut-name">${o.name}<br/><span style="font-weight:400;color:var(--dim);">${o.focal}</span></div>
+          </div>`).join('')}</div>`;
+      } else if (name === 'quickTray') {
+        d.innerHTML = `<div style="display:flex;justify-content:space-around;">
+          <button class="btn btn-ghost" style="width:auto;margin:0;" onclick="toggleGrid()">Grid: ${state.grid?'ON':'OFF'}</button>
+          <button class="btn btn-ghost" style="width:auto;margin:0;" onclick="state.mirrorFront=!state.mirrorFront;applyVideoTransform();toggleDrawer('quickTray',true)">Mirror: ${state.mirrorFront?'ON':'OFF'}</button>
+          <button class="btn btn-ghost" style="width:auto;margin:0;" onclick="openModal('accountModal')">Cloud Sync</button>
+        </div>`;
+      }
+    }
+
+    function bindTonePad() {
+      const pad = document.getElementById('tonePad');
+      const puck = document.getElementById('tonePuck');
+      if (!pad) return;
+      const update = (e) => {
+        const rect = pad.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        state.color = (x - 0.5) * 100;
+        state.tone = (0.5 - y) * 100;
+        puck.style.left = `${x * 100}%`;
+        puck.style.top = `${y * 100}%`;
+        document.getElementById('valTone').textContent = Math.round(state.tone);
+        document.getElementById('valColor').textContent = Math.round(state.color);
+        applyVideoTransform();
+      };
+      pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); update(e); };
+      pad.onpointermove = (e) => { if (e.buttons) update(e); };
+    }
+
+    function selectStyle(id) {
+      state.styleId = id;
+      applyVideoTransform();
+      toggleDrawer('styles', true);
+    }
+
+    function selectLut(id) {
+      const l = LUTS.find((x) => x.id === id);
+      if (l.pro && !state.isPro) { openPaywall(`Unlock "${l.name}" & 11 more Pro Cinema LUTs`); return; }
+      state.lutId = id;
+      applyVideoTransform();
+      toggleDrawer('luts', true);
+    }
+
+    function selectOptic(i) {
+      const o = OPTICS[i];
+      if (o.pro && !state.isPro) { openPaywall(`Unlock ${o.name} ${o.focal} ${o.ap} Virtual Lens`); return; }
+      state.opticIdx = i;
+      state.zoom = o.zoom;
+      applyVideoTransform();
+      toggleDrawer('optics', true);
+    }
+
+    function openModal(id) {
+      closeModals();
+      document.getElementById(id).classList.add('open');
+      if (id === 'accountModal') refreshAccountUI();
+    }
+    function openPaywall(reason) {
+      if (reason) document.getElementById('paywallReason').textContent = reason;
+      openModal('paywallModal');
+    }
+    function openInstallModal() { openModal('installModal'); }
+    function closeModals() { document.querySelectorAll('.modal-bg').forEach((m) => m.classList.remove('open')); }
+
+    async function triggerPwaInstall() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      closeModals();
+    }
+
+    async function redeemToken() {
+      const code = document.getElementById('tokenInput').value.trim().toUpperCase();
+      if (OWNER_TOKENS.has(code)) {
+        unlockPro('Owner Pro Token');
+        return;
+      }
+      const { data } = await sb.from('pro_unlock_tokens').select('*').eq('code', code).eq('is_used', false).maybeSingle();
+      if (data) {
+        await sb.from('pro_unlock_tokens').update({ is_used: true, redeemed_at: new Date().toISOString() }).eq('code', code);
+        unlockPro('Pro Unlock Token');
+      } else {
+        toast('Invalid or already used token.');
+      }
+    }
+
+    async function submitGcash() {
+      const ref = document.getElementById('gcashRefInput').value.replace(/\s+/g, '');
+      if (!/^\d{10,16}$/.test(ref)) { toast('Enter a valid 10–16 digit GCash Reference No.'); return; }
+      localStorage.setItem('lumina_gcash_ref', ref);
+      const { error } = await sb.from('gcash_payments').insert({
+        user_email: state.user?.email || 'guest@luminacam.app',
+        plan: 'annual',
+        amount_php: 1399,
+        gcash_reference: ref,
+        status: 'pending',
+      });
+      if (error) {
+        toast('GCash Ref recorded! Contact admin to verify.');
+      } else {
+        toast('GCash Ref submitted! Approve in Super Admin, then tap Restore.');
+      }
+    }
+
+    async function checkApproval() {
+      const ref = localStorage.getItem('lumina_gcash_ref');
+      if (!ref) { toast('No pending GCash reference found.'); return; }
+      const { data } = await sb.from('gcash_payments').select('status').eq('gcash_reference', ref).maybeSingle();
+      if (data && data.status === 'approved') {
+        unlockPro('GCash Verified');
+      } else {
+        toast('Still pending Super Admin approval.');
+      }
+    }
+
+    function unlockPro(source) {
+      state.isPro = true;
+      localStorage.setItem('lumina_pro', 'true');
+      applyVideoTransform();
+      closeModals();
+      toast(`LuminaCam Pro unlocked via ${source}!`);
+    }
+
+    async function handleAuth(type) {
+      const email = document.getElementById('emailInput').value.trim();
+      const password = document.getElementById('passInput').value;
+      const fn = type === 'signup' ? sb.auth.signUp({ email, password }) : sb.auth.signInWithPassword({ email, password });
+      const { data, error } = await fn;
+      if (error) { toast(error.message); return; }
+      state.user = data.user;
+      toast(type === 'signup' ? 'Account created!' : 'Signed in!');
+      refreshAccountUI();
+    }
+
+    async function signOut() {
+      await sb.auth.signOut();
+      state.user = null;
+      refreshAccountUI();
+      toast('Signed out.');
+    }
+
+    async function refreshAccountUI() {
+      const { data } = await sb.auth.getUser();
+      state.user = data.user;
+      document.getElementById('authSignedOut').style.display = state.user ? 'none' : 'block';
+      document.getElementById('authSignedIn').style.display = state.user ? 'block' : 'none';
+      if (state.user) {
+        document.getElementById('userEmailLabel').textContent = state.user.email;
+        document.getElementById('proStatusLabel').textContent = state.isPro ? '★ LuminaCam Pro Active' : 'Free Plan';
+        loadRecipes();
+      }
+    }
+
+    async function saveCurrentRecipe() {
+      if (!state.isPro) { openPaywall('Upgrade to Pro to sync Cloud Recipes'); return; }
+      const name = prompt('Recipe name (e.g. Golden Hour):');
+      if (!name) return;
+      await sb.from('user_presets').insert({
+        user_id: state.user.id,
+        name,
+        style_id: state.styleId,
+        tone_value: state.tone,
+        color_value: state.color,
+        lut_id: state.lutId,
+        lut_intensity: state.lutIntensity,
+        beauty_settings: {},
+      });
+      toast('Recipe synced to cloud!');
+      loadRecipes();
+    }
+
+    async function loadRecipes() {
+      const { data } = await sb.from('user_presets').select('*').order('created_at', { ascending: false });
+      const box = document.getElementById('recipesList');
+      if (!data || !data.length) { box.innerHTML = '<p>No saved cloud recipes yet.</p>'; return; }
+      box.innerHTML = data.map((r) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:12px;margin-bottom:6px;">
+          <div><strong>${r.name}</strong><div style="font-size:11px;color:var(--dim);">${r.style_id} • ${r.lut_id}</div></div>
+          <button class="btn btn-ghost" style="width:auto;margin:0;padding:6px 12px;" onclick="state.styleId='${r.style_id}';state.lutId='${r.lut_id}';state.tone=${r.tone_value};state.color=${r.color_value};applyVideoTransform();closeModals();toast('Applied ${r.name}!')">Apply</button>
+        </div>`).join('');
+    }
+
+    function openLegal(type) {
+      document.getElementById('legalTitle').textContent = type === 'privacy' ? 'Privacy Policy' : 'Terms of Service';
+      document.getElementById('legalBody').innerHTML = type === 'privacy'
+        ? 'All LuminaCam camera capture, Photographic Styles, and LUT rendering run 100% locally on your device. Photos are never uploaded to external servers. If you sign in, only your email and saved recipe settings are stored in Supabase with Row Level Security.'
+        : 'You retain 100% ownership of all photos and videos captured with LuminaCam. LuminaCam Pro unlocks all Cinema LUTs, Leica Virtual Optics, RAW MAX clarity, Cloud Recipes, and watermark-free exports.';
+      openModal('legalModal');
+    }
+
+    applyVideoTransform();
+    startCamera();
+  </script>
+</body>
+</html>

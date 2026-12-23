@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LuminaCam — Super Admin Portal</title>
+  <style>
+    :root {
+      --bg: #050507;
+      --card: #111116;
+      --border: rgba(255,255,255,0.1);
+      --yellow: #FFD60A;
+      --blue: #007DFE;
+      --green: #30D158;
+      --red: #FF453A;
+      --text: #FFFFFF;
+      --dim: rgba(255,255,255,0.65);
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
+    .container { max-width: 1040px; margin: 0 auto; padding: 28px 20px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; gap: 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .badge { background: var(--yellow); color: #000; font-weight: 800; font-size: 11px; padding: 4px 10px; border-radius: 999px; letter-spacing: 0.6px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 20px; margin-bottom: 20px; }
+    h1, h2, h3 { margin: 0 0 10px 0; }
+    p { color: var(--dim); margin: 0 0 14px 0; font-size: 14px; }
+    input, select {
+      width: 100%; background: #09090C; border: 1px solid var(--border); color: #fff;
+      padding: 11px 14px; border-radius: 12px; font-size: 14px; margin-bottom: 10px;
+    }
+    button {
+      border: none; border-radius: 12px; padding: 10px 16px; font-weight: 700; font-size: 13px;
+      cursor: pointer; transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.88; }
+    .btn-yellow { background: var(--yellow); color: #000; }
+    .btn-green { background: var(--green); color: #000; }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-ghost { background: rgba(255,255,255,0.08); color: #fff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+    .stat-label { color: var(--dim); font-size: 12px; }
+    .stat-val { font-size: 26px; font-weight: 800; margin-top: 4px; color: var(--yellow); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--dim); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .pill-pending { background: rgba(255,214,10,0.18); color: var(--yellow); }
+    .pill-approved { background: rgba(48,209,88,0.18); color: var(--green); }
+    .pill-rejected { background: rgba(255,69,58,0.18); color: var(--red); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.4px; }
+    .row-actions { display: flex; gap: 6px; }
+    .hidden { display: none !important; }
+    .login-box { max-width: 440px; margin: 70px auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- SUPER ADMIN LOGIN -->
+    <div id="loginView" class="card login-box">
+      <div class="brand" style="margin-bottom: 16px;">
+        <span class="badge">SUPER ADMIN</span>
+        <h2 style="margin:0;">LuminaCam Control</h2>
+      </div>
+      <p>Sign in with your Supabase project URL &amp; Service Role key (for live GCash approvals) or enter local admin mode to generate tokens.</p>
+      <label style="font-size:12px;color:var(--dim);">Admin Passcode (default: <code>luminacam-admin</code>)</label>
+      <input id="adminPass" type="password" value="luminacam-admin" placeholder="Enter admin passcode" />
+      <label style="font-size:12px;color:var(--dim);">Supabase URL</label>
+      <input id="sbUrl" type="text" value="https://bmgvoyczfxplnkiwzmhb.supabase.co" placeholder="https://your-project.supabase.co" />
+      <label style="font-size:12px;color:var(--dim);">Supabase Service Role Key (kept only in your browser)</label>
+      <input id="sbKey" type="password" placeholder="eyJhbGciOi..." />
+      <button class="btn-yellow" style="width:100%;margin-top:6px;" onclick="loginAdmin()">Sign In to Super Admin</button>
+      <p id="loginErr" style="color:var(--red);margin-top:10px;margin-bottom:0;"></p>
+    </div>
+
+    <!-- SUPER ADMIN DASHBOARD -->
+    <div id="dashView" class="hidden">
+      <div class="topbar">
+        <div class="brand">
+          <span class="badge">SUPER ADMIN</span>
+          <h1 style="margin:0;font-size:22px;">LuminaCam Payments &amp; Pro Tokens</h1>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-ghost" onclick="refreshAll()">Refresh</button>
+          <button class="btn-ghost" onclick="logoutAdmin()">Sign Out</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="stat">
+          <div class="stat-label">GCash Merchant Number</div>
+          <div class="stat-val mono" style="font-size:22px;color:#4DA3FF;">09618128589</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Pending GCash Approvals</div>
+          <div class="stat-val" id="statPending">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Approved Pro Users</div>
+          <div class="stat-val" id="statApproved" style="color:var(--green);">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Active Unlock Tokens</div>
+          <div class="stat-val" id="statTokens">2</div>
+        </div>
+      </div>
+
+      <!-- GCASH PAYMENT REQUESTS -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div>
+            <h2 style="margin:0;">GCash Payment Requests</h2>
+            <p style="margin:4px 0 0 0;">Verify the Reference No. in your GCash app (09618128589), then click <strong>Approve</strong> to unlock Pro for the user.</p>
+          </div>
+          <button class="btn-ghost" onclick="addDemoPayment()">+ Add Test Payment</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>User Email</th>
+                <th>Plan</th>
+                <th>Amount</th>
+                <th>GCash Reference No.</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="paymentsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- PRO UNLOCK TOKENS -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h2 style="margin:0;">Pro Unlock Tokens</h2>
+            <p style="margin:4px 0 0 0;">Give users an instant Pro Unlock Token to redeem inside the LuminaCam Paywall.</p>
+          </div>
+          <button class="btn-yellow" onclick="generateToken()">+ Generate New Unlock Token</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Token Code</th>
+                <th>Label</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="tokensBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_PAYMENTS = 'luminacam_admin_payments';
+    const STORAGE_TOKENS = 'luminacam_admin_tokens';
+    let sbUrl = '';
+    let sbKey = '';
+
+    const defaultTokens = [
+      { code: 'LUMINA-PRO-7749-X9K2', label: 'Owner Private Test Token #1', is_used: false },
+      { code: 'LUMINA-PRO-8831-M4Q7', label: 'Owner Private Test Token #2', is_used: false }
+    ];
+
+    function loadLocal(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; }
+    }
+    function saveLocal(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
+
+    async function sbFetch(path, opts = {}) {
+      const res = await fetch(`${sbUrl.replace(/\/$/, '')}/rest/v1/${path}`, {
+        ...opts,
+        headers: {
+          'apikey': sbKey,
+          'Authorization': `Bearer ${sbKey}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=representation',
+          ...(opts.headers || {})
+        }
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    function loginAdmin() {
+      const pass = document.getElementById('adminPass').value.trim();
+      if (pass !== 'luminacam-admin') {
+        document.getElementById('loginErr').textContent = 'Invalid passcode.';
+        return;
+      }
+      sbUrl = document.getElementById('sbUrl').value.trim();
+      sbKey = document.getElementById('sbKey').value.trim();
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('dashView').classList.remove('hidden');
+      refreshAll();
+    }
+
+    function logoutAdmin() {
+      document.getElementById('dashView').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    async function refreshAll() {
+      let payments = loadLocal(STORAGE_PAYMENTS, []);
+      let tokens = loadLocal(STORAGE_TOKENS, defaultTokens);
+
+      if (sbUrl && sbKey) {
+        try {
+          payments = await sbFetch('gcash_payments?select=*&order=created_at.desc');
+          tokens = await sbFetch('pro_unlock_tokens?select=*&order=created_at.desc');
+        } catch (e) {
+          alert('Supabase connection error (falling back to local view): ' + e.message);
+        }
+      }
+
+      document.getElementById('statPending').textContent = payments.filter(p => p.status === 'pending').length;
+      document.getElementById('statApproved').textContent = payments.filter(p => p.status === 'approved').length;
+      document.getElementById('statTokens').textContent = tokens.filter(t => !t.is_used).length;
+
+      const pBody = document.getElementById('paymentsBody');
+      pBody.innerHTML = payments.length === 0
+        ? '<tr><td colspan="6" style="color:var(--dim);text-align:center;">No GCash payment requests yet.</td></tr>'
+        : payments.map(p => `
+          <tr>
+            <td>${p.user_email}</td>
+            <td>${p.plan.toUpperCase()}</td>
+            <td class="mono">₱${p.amount_php}</td>
+            <td class="mono">${p.gcash_reference}</td>
+            <td><span class="pill pill-${p.status}">${p.status}</span></td>
+            <td class="row-actions">
+              ${p.status !== 'approved' ? `<button class="btn-green" onclick="setPaymentStatus('${p.id}','approved')">Approve &amp; Unlock</button>` : ''}
+              ${p.status !== 'rejected' ? `<button class="btn-red" onclick="setPaymentStatus('${p.id}','rejected')">Reject</button>` : ''}
+            </td>
+          </tr>
+        `).join('');
+
+      const tBody = document.getElementById('tokensBody');
+      tBody.innerHTML = tokens.map(t => `
+        <tr>
+          <td class="mono" style="color:var(--yellow);font-weight:700;">${t.code}</td>
+          <td>${t.label || 'Pro Token'}</td>
+          <td><span class="pill ${t.is_used ? 'pill-rejected' : 'pill-approved'}">${t.is_used ? 'Used' : 'Available'}</span></td>
+          <td><button class="btn-ghost" onclick="copyText('${t.code}')">Copy Token</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function setPaymentStatus(id, status) {
+      if (sbUrl && sbKey) {
+        await sbFetch(`gcash_payments?id=eq.${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status, approved_at: status === 'approved' ? new Date().toISOString() : null })
+        });
+      } else {
+        const payments = loadLocal(STORAGE_PAYMENTS, []);
+        const found = payments.find(p => p.id === id);
+        if (found) found.status = status;
+        saveLocal(STORAGE_PAYMENTS, payments);
+      }
+      refreshAll();
+    }
+
+    async function generateToken() {
+      const rand = () => Math.random().toString(36).substring(2, 6).toUpperCase();
+      const code = `LUMINA-PRO-${rand()}-${rand()}`;
+      const label = prompt('Label for this token (e.g. Customer Name):', 'GCash Verified User') || 'Pro Token';
+      if (sbUrl && sbKey) {
+        await sbFetch('pro_unlock_tokens', {
+          method: 'POST',
+          body: JSON.stringify({ code, label, is_used: false })
+        });
+      } else {
+        const tokens = loadLocal(STORAGE_TOKENS, defaultTokens);
+        tokens.unshift({ code, label, is_used: false });
+        saveLocal(STORAGE_TOKENS, tokens);
+      }
+      refreshAll();
+    }
+
+    function addDemoPayment() {
+      const payments = loadLocal(STORAGE_PAYMENTS, []);
+      payments.unshift({
+        id: String(Date.now()),
+        user_email: 'customer@example.com',
+        plan: 'annual',
+        amount_php: 1399,
+        gcash_reference: String(Math.floor(1000000000000 + Math.random() * 8999999999999)),
+        status: 'pending'
+      });
+      saveLocal(STORAGE_PAYMENTS, payments);
+      refreshAll();
+    }
+
+    function copyText(text) {
+      navigator.clipboard.writeText(text);
+      alert('Copied: ' + text);
+    }
+  </script>
+</body>
+</html>
