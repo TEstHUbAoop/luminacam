@@ -82,10 +82,18 @@ class AuthNotifier extends Notifier<AuthStateModel> {
         clearUser: user == null,
         isLoading: false,
       );
-      ref.read(billingProvider.notifier).syncUserId(user?.id);
+      ref
+          .read(billingProvider.notifier)
+          .syncUserId(user?.id, email: user?.email);
     });
 
-    return AuthStateModel(user: client.auth.currentUser);
+    final current = client.auth.currentUser;
+    if (current != null) {
+      Future.microtask(() => ref
+          .read(billingProvider.notifier)
+          .syncUserId(current.id, email: current.email));
+    }
+    return AuthStateModel(user: current);
   }
 
   Future<void> _restoreLocalAccount() async {

@@ -391,15 +391,18 @@
         <button class="icon-btn" onclick="closeModals()">✕</button>
       </div>
       <div id="authSignedOut">
-        <p>Sign in with your LuminaCam account (Supabase) to sync your Pro status and custom recipes across iPhone &amp; Android.</p>
+        <p>Sign in with your LuminaCam account to sync Pro access and custom recipes across iPhone &amp; Android.</p>
+        <button class="btn btn-yellow" style="margin-top:0;margin-bottom:12px;" onclick="signInWithGoogle()">Continue with Google</button>
+        <div style="text-align:center;font-size:11px;color:var(--dim);margin-bottom:10px;">OR EMAIL &amp; PASSWORD</div>
         <input id="emailInput" class="field" type="email" placeholder="Email address" />
         <input id="passInput" class="field" type="password" placeholder="Password (min 6 chars)" />
-        <button class="btn btn-yellow" onclick="handleAuth('signin')">Sign In</button>
+        <button class="btn btn-ghost" onclick="handleAuth('signin')">Sign In</button>
         <button class="btn btn-ghost" onclick="handleAuth('signup')">Create Account</button>
       </div>
       <div id="authSignedIn" style="display:none;">
         <p>Signed in as <strong id="userEmailLabel" style="color:#fff;"></strong></p>
         <p id="proStatusLabel" style="color:var(--yellow);font-weight:700;"></p>
+        <button id="accountAdminBtn" class="btn btn-yellow" style="display:none;" onclick="window.location.href='/admin/'">Open Super Admin Portal</button>
         <button class="btn btn-yellow" onclick="saveCurrentRecipe()">Save Current Style &amp; LUT Recipe</button>
         <div id="recipesList" style="margin-top:12px;"></div>
         <button class="btn btn-ghost" style="color:var(--red);" onclick="signOut()">Sign Out</button>
@@ -428,7 +431,7 @@
       </label>
       <button class="btn btn-yellow" onclick="closeModals();openPaywall()">Manage LuminaCam Pro</button>
       <button class="btn btn-ghost" onclick="closeModals();openInstallModal()">Install App on Phone / Download APK</button>
-      <button class="btn btn-ghost" onclick="window.location.href='/admin/'">Super Admin Portal</button>
+      <button id="settingsAdminBtn" class="btn btn-ghost" style="display:none;color:var(--yellow);" onclick="window.location.href='/admin/'">★ Super Admin Portal</button>
     </div>
   </div>
 
@@ -465,6 +468,7 @@
   <script>
     const SUPABASE_URL = 'https://bmgvoyczfxplnkiwzmhb.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_on1Bkxg17Z9fh2hRYCyUTA_vDvnh2k0';
+    const SUPER_ADMIN_EMAIL = 'rickcabugnason21@gmail.com';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const OWNER_TOKENS = new Set(['LUMINA-PRO-7749-X9K2', 'LUMINA-PRO-8831-M4Q7']);
@@ -819,17 +823,18 @@
 
     async function redeemToken() {
       const code = document.getElementById('tokenInput').value.trim().toUpperCase();
+      if (!code) { toast('Enter a Pro Unlock Token.'); return; }
       if (OWNER_TOKENS.has(code)) {
         unlockPro('Owner Pro Token');
         return;
       }
-      const { data } = await sb.from('pro_unlock_tokens').select('*').eq('code', code).eq('is_used', false).maybeSingle();
-      if (data) {
-        await sb.from('pro_unlock_tokens').update({ is_used: true, redeemed_at: new Date().toISOString() }).eq('code', code);
+      // Locked-down RPC redemption (works even when pro_unlock_tokens table is admin-only)
+      const { data: ok, error } = await sb.rpc('redeem_pro_token', { p_code: code });
+      if (!error && ok === true) {
         unlockPro('Pro Unlock Token');
-      } else {
-        toast('Invalid or already used token.');
+        return;
       }
+      toast('Invalid or already used token.');
     }
 
     async function submitGcash() {
@@ -853,8 +858,8 @@
     async function checkApproval() {
       const ref = localStorage.getItem('lumina_gcash_ref');
       if (!ref) { toast('No pending GCash reference found.'); return; }
-      const { data } = await sb.from('gcash_payments').select('status').eq('gcash_reference', ref).maybeSingle();
-      if (data && data.status === 'approved') {
+      const { data: status, error } = await sb.rpc('gcash_status', { p_ref: ref });
+      if (!error && status === 'approved') {
         unlockPro('GCash Verified');
       } else {
         toast('Still pending Super Admin approval.');
@@ -869,6 +874,33 @@
       toast(`LuminaCam Pro unlocked via ${source}!`);
     }
 
+    function isOwnerAdmin(user) {
+      if (!user) return false;
+      const email = (user.email || '').toLowerCase();
+      const verified = user.user_metadata?.email_verified === true || user.email_confirmed_at != null;
+      return email === SUPER_ADMIN_EMAIL && verified;
+    }
+
+    function applyAdminPrivileges(user) {
+      const admin = isOwnerAdmin(user);
+      const sBtn = document.getElementById('settingsAdminBtn');
+      const aBtn = document.getElementById('accountAdminBtn');
+      if (sBtn) sBtn.style.display = admin ? 'block' : 'none';
+      if (aBtn) aBtn.style.display = admin ? 'block' : 'none';
+      if (admin) {
+        state.isPro = true;
+        localStorage.setItem('lumina_pro', 'true');
+        applyVideoTransform();
+      }
+    }
+
+    function signInWithGoogle() {
+      sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: location.origin + '/' },
+      });
+    }
+
     async function handleAuth(type) {
       const email = document.getElementById('emailInput').value.trim();
       const password = document.getElementById('passInput').value;
@@ -876,13 +908,15 @@
       const { data, error } = await fn;
       if (error) { toast(error.message); return; }
       state.user = data.user;
-      toast(type === 'signup' ? 'Account created!' : 'Signed in!');
+      applyAdminPrivileges(state.user);
+      toast(isOwnerAdmin(state.user) ? 'Welcome Super Admin — All Pro unlocked!' : (type === 'signup' ? 'Account created!' : 'Signed in!'));
       refreshAccountUI();
     }
 
     async function signOut() {
       await sb.auth.signOut();
       state.user = null;
+      applyAdminPrivileges(null);
       refreshAccountUI();
       toast('Signed out.');
     }
@@ -890,14 +924,26 @@
     async function refreshAccountUI() {
       const { data } = await sb.auth.getUser();
       state.user = data.user;
+      applyAdminPrivileges(state.user);
       document.getElementById('authSignedOut').style.display = state.user ? 'none' : 'block';
       document.getElementById('authSignedIn').style.display = state.user ? 'block' : 'none';
       if (state.user) {
         document.getElementById('userEmailLabel').textContent = state.user.email;
-        document.getElementById('proStatusLabel').textContent = state.isPro ? '★ LuminaCam Pro Active' : 'Free Plan';
+        document.getElementById('proStatusLabel').textContent = isOwnerAdmin(state.user)
+          ? '★ SUPER ADMIN • All Pro Features Unlocked'
+          : (state.isPro ? '★ LuminaCam Pro Active' : 'Free Plan');
         loadRecipes();
       }
     }
+
+    sb.auth.onAuthStateChange((_ev, session) => {
+      state.user = session?.user || null;
+      applyAdminPrivileges(state.user);
+    });
+    sb.auth.getSession().then(({ data }) => {
+      state.user = data.session?.user || null;
+      applyAdminPrivileges(state.user);
+    });
 
     async function saveCurrentRecipe() {
       if (!state.isPro) { openPaywall('Upgrade to Pro to sync Cloud Recipes'); return; }

@@ -70,6 +70,7 @@ class BillingNotifier extends Notifier<BillingState> {
   static const _kCachedProKey = 'lumina_cached_pro_access';
   static const _kGcashRefKey = 'lumina_gcash_reference';
   static const String gcashNumber = '09618128589';
+  static const String superAdminEmail = 'rickcabugnason21@gmail.com';
 
   /// 2 private owner unlock tokens for testing Pro without payment.
   static const Set<String> _ownerTestTokens = {
@@ -178,7 +179,11 @@ class BillingNotifier extends Notifier<BillingState> {
     }
   }
 
-  Future<void> syncUserId(String? userId) async {
+  Future<void> syncUserId(String? userId, {String? email}) async {
+    if (email != null && email.toLowerCase() == superAdminEmail) {
+      await _setPro(true);
+      state = state.copyWith(storeLabel: 'Super Admin (Owner)');
+    }
     if (kIsHuaweiFlavor || !_rcConfigured) return;
     try {
       if (userId == null) {
@@ -280,17 +285,11 @@ class BillingNotifier extends Notifier<BillingState> {
     if (Env.hasSupabase) {
       try {
         final client = Supabase.instance.client;
-        final row = await client
-            .from('pro_unlock_tokens')
-            .select()
-            .eq('code', code)
-            .eq('is_used', false)
-            .maybeSingle();
-        if (row != null) {
-          await client.from('pro_unlock_tokens').update({
-            'is_used': true,
-            'redeemed_at': DateTime.now().toIso8601String(),
-          }).eq('code', code);
+        final ok = await client.rpc(
+          'redeem_pro_token',
+          params: {'p_code': code},
+        );
+        if (ok == true) {
           await _setPro(true);
           state = state.copyWith(
             isLoading: false,
@@ -364,19 +363,18 @@ class BillingNotifier extends Notifier<BillingState> {
     return true;
   }
 
-  /// Checks if the Super Admin approved a pending GCash reference in Supabase.
+  /// Checks if the Super Admin approved a pending GCash reference via RPC.
   Future<bool> checkGcashApproval() async {
     if (!Env.hasSupabase) return state.isPro;
     final prefs = await SharedPreferences.getInstance();
     final refNo = state.pendingGcashRef ?? prefs.getString(_kGcashRefKey);
     if (refNo == null || refNo.isEmpty) return false;
     try {
-      final row = await Supabase.instance.client
-          .from('gcash_payments')
-          .select('status')
-          .eq('gcash_reference', refNo)
-          .maybeSingle();
-      if (row != null && row['status'] == 'approved') {
+      final status = await Supabase.instance.client.rpc(
+        'gcash_status',
+        params: {'p_ref': refNo},
+      );
+      if (status == 'approved') {
         await _setPro(true);
         state = state.copyWith(
           clearPendingRef: true,

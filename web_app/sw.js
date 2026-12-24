@@ -1,5 +1,5 @@
 // LuminaCam Auto-Sync Service Worker (network-first so updates sync immediately)
-const CACHE_NAME = 'luminacam-pwa-v1.1.0';
+const CACHE_NAME = 'luminacam-pwa-v1.2.0';
 const SHELL = ['/', '/index.html', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
